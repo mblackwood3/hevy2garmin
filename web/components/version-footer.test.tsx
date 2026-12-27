@@ -13,7 +13,7 @@ describe("VersionFooterView", () => {
       ref: "main",
     });
 
-    expect(html).toContain("Version: abcdef1 · main");
+    expect(html).toContain("Version: abcdef1, main");
   });
 
   it("shows unknown when version information is unavailable", () => {
@@ -24,7 +24,7 @@ describe("VersionFooterView", () => {
     });
 
     expect(html).toContain("Version: unknown");
-    expect(html).not.toContain("·");
+    expect(html).not.toMatch(/Version: [^<]*,/);
   });
 
   it("derives a short commit when only the full commit is available", () => {
@@ -33,7 +33,7 @@ describe("VersionFooterView", () => {
       ref: "feature/test",
     });
 
-    expect(html).toContain("Version: 1234567 · feature/test");
+    expect(html).toContain("Version: 1234567, feature/test");
   });
 
   it("shows only the commit when the ref is unavailable", () => {
@@ -45,7 +45,7 @@ describe("VersionFooterView", () => {
 
     expect(html).toContain("Version: abcdef1");
     expect(html).not.toContain("unknown");
-    expect(html).not.toContain("·");
+    expect(html).not.toMatch(/Version: [^<]*,/);
   });
 
   it("shows only the ref when the commit is unavailable", () => {
@@ -57,6 +57,13 @@ describe("VersionFooterView", () => {
 
     expect(html).toContain("Version: main");
     expect(html).not.toContain("unknown");
-    expect(html).not.toContain("·");
+    expect(html).not.toMatch(/Version: [^<]*,/);
+  });
+
+  it("links to soma, the project this one is part of", () => {
+    const html = render(null);
+
+    expect(html).toMatch(/<a href="https:\/\/github\.com\/drkostas\/soma"[^>]*>part of soma<\/a>/);
+    expect(html).toContain("a self-hosted dashboard for Garmin, Hevy and Strava data");
   });
 });
