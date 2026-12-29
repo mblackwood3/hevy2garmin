@@ -6,49 +6,74 @@
  * change them. They last an hour at most. The refresh tokens that Hevy and Garmin also give are dropped
  * at once, so nothing here can use an account after that hour, and no token is ever written to a log.
  *
- * It is on only in demo mode and only when the app's credentials from Hevy's developer portal are set.
+ * The gym plan (/try/plan) needs more than a cookie can hold. Its workouts and its plan go to the page with the
+ * same seal, and come back with the next press. Nothing of them is stored here either.
+ *
+ * It is on only in demo mode, with the app's credentials from Hevy's developer portal and with the name
+ * and address that the privacy notice (/privacy) gives.
  * A deployment that belongs to one person never has these routes.
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import type { HevyOAuthApp } from "hevy2garmin";
+import type { HevyWorkout } from "hevy2garmin/planner";
 import { BASE_PATH } from "./base-path";
 import { demoMode } from "./demo";
+import type { Plan } from "./hevy-next";
 
 export const HOUR_MS = 60 * 60 * 1000;
 
-/** What each cookie holds. */
+/** What is sealed. The first three are cookies, and the page itself holds the other two. */
 interface Kept {
   /** The random value that must come back from Hevy unchanged. */
   try_state: { state: string };
   try_hevy: { token: string; userId: string; username: string | null };
   try_garmin: { token: string };
+  try_log: { userId: string; log: HevyWorkout[] };
+  try_plan: { userId: string; plan: Plan };
 }
-type CookieName = keyof Kept;
+type SealedName = keyof Kept;
+type CookieName = "try_state" | "try_hevy" | "try_garmin";
 export const TRY_COOKIES: CookieName[] = ["try_state", "try_hevy", "try_garmin"];
 const COOKIE_PATH = `${BASE_PATH}/api/try`;
 /** Browsers drop a cookie over 4096 bytes without a word, so a longer one is refused here. */
 const COOKIE_LIMIT = 3900;
 
-/** The app's credentials at Hevy, or null when the page is off. */
+/** Who answers for the privacy notice, and an email or https address where a visitor reaches them. */
+export function noticeBy(): { name: string; contact: string } | null {
+  const name = process.env.PRIVACY_NOTICE_NAME?.trim();
+  const contact = process.env.PRIVACY_NOTICE_CONTACT?.trim() ?? "";
+  return name && /^(https:\/\/\S+|[^\s@]+@[^\s@]+)$/.test(contact) ? { name, contact } : null;
+}
+
+/** The app's credentials at Hevy, or null when the page is off. It stays off until the notice can say who answers for it. */
 export function tryApp(): HevyOAuthApp | null {
   const clientId = process.env.HEVY_OAUTH_CLIENT_ID?.trim();
   const clientSecret = process.env.HEVY_OAUTH_CLIENT_SECRET?.trim();
-  return demoMode() && clientId && clientSecret ? { clientId, clientSecret } : null;
+  return demoMode() && clientId && clientSecret && noticeBy() ? { clientId, clientSecret } : null;
+}
+
+/**
+ * Whether the page is offered to everybody, in the menu and to search engines. Hevy's developer terms
+ * (clause 4) ask for Hevy's approval before that. Until then only somebody who has the address finds the
+ * page, such as the person who tests it and the person at Hevy who reviews it.
+ */
+export function tryOffered(): boolean {
+  return tryApp() !== null && process.env.HEVY_OAUTH_APPROVED?.trim() === "true";
 }
 
 const keyOf = (app: HevyOAuthApp) => createHash("sha256").update(`try-page:${app.clientSecret}`).digest();
 
-/** Encrypts a value for one cookie. The cookie's name is part of the seal, so no cookie passes for another. */
-export function seal<N extends CookieName>(app: HevyOAuthApp, name: N, value: Kept[N], until: number): string {
+/** Encrypts a value. Its name is part of the seal, so no cookie passes for another. */
+export function seal<N extends SealedName>(app: HevyOAuthApp, name: N, value: Kept[N], until: number): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", keyOf(app), iv).setAAD(Buffer.from(name));
   const body = Buffer.concat([cipher.update(JSON.stringify({ value, until }), "utf8"), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 }
 
-/** The value in a cookie, or null when it is missing, changed, sealed for another cookie or over. */
-export function unseal<N extends CookieName>(app: HevyOAuthApp, name: N, sealed: string | undefined, now = Date.now()): Kept[N] | null {
+/** The sealed value, or null when it is missing, changed, sealed under another name or over. */
+export function unseal<N extends SealedName>(app: HevyOAuthApp, name: N, sealed: string | undefined, now = Date.now()): Kept[N] | null {
   if (!sealed) return null;
   try {
     const raw = Buffer.from(sealed, "base64url");

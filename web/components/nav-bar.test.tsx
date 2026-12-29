@@ -21,9 +21,16 @@ describe("NavBar", () => {
     renderToStaticMarkup(<NavBar />);
   });
 
-  it("draws the logo, and the five pages in the bar and in the menu of a phone", () => {
-    expect(links).toHaveLength(11);
-    expect(new Set(links.map((l) => l.href)).size).toBe(5);
+  it("draws the logo, and the six pages in the bar and in the menu of a phone", () => {
+    expect(links).toHaveLength(13);
+    expect(new Set(links.map((l) => l.href)).size).toBe(6);
+  });
+
+  it("the page to try it stands in the menu only where it exists", () => {
+    expect(links.map((l) => l.href)).not.toContain("/try");
+    links.length = 0;
+    renderToStaticMarkup(<NavBar tryPage />);
+    expect(links.filter((l) => l.href === "/try")).toHaveLength(2);
   });
 
   it("no link fetches its page before someone reaches for it", () => {
